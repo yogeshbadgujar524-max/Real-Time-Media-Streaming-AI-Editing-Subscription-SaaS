@@ -50,6 +50,8 @@ const envSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z
     .string()
     .min(1, "Razorpay webhook secret is required"),
+
+    CORS_ORIGINS: z.string().default(""),
 });
 
 const result = envSchema.safeParse(process.env);
