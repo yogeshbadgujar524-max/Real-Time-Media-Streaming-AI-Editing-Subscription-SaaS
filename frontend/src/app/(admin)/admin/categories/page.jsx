@@ -117,15 +117,6 @@ export default function AdminCategoriesPage() {
   const [songModalOpen, setSongModalOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState(null);
 
-  const openCategorySongModal = (category) => {
-    setSelectedCategory(category);
-    setSongModalOpen(true);
-  };
-
-  const closeCategorySongModal = () => {
-    setSongModalOpen(false);
-    setSelectedCategory(null);
-  };
 
   const fetchCategories = useCallback(async () => {
     setLoading(true);
@@ -666,14 +657,6 @@ export default function AdminCategoriesPage() {
                       >
                         <FiTrash2 />
                       </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openCategorySongModal(category)}
-                        className="rounded-xl bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-200"
-                      >
-                        Add Song
-                      </button>
                     </div>
                   </div>
                 </motion.article>
@@ -933,15 +916,6 @@ export default function AdminCategoriesPage() {
         </AnimatePresence>
       </div>
 
-      <SongFormModal
-        open={songModalOpen}
-        onClose={closeCategorySongModal}
-        onSaved={async () => {
-          toast.success("Category song saved.");
-        }}
-        mode="category"
-        categoryId={selectedCategory?._id}
-      />
     </>
   );
 }

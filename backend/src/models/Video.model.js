@@ -1,6 +1,5 @@
 import mongoose from "mongoose";
 
-
 const videoSchema = new mongoose.Schema(
   {
     title: {
@@ -49,8 +48,18 @@ const videoSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Multiple category songs can belong to one video/content.
+    songs: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Song",
+      },
+    ],
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
 videoSchema.pre("validate", function () {
@@ -63,6 +72,5 @@ videoSchema.pre("validate", function () {
 });
 
 videoSchema.index({ category: 1, isPublished: 1 });
-
 
 export default mongoose.model("Video", videoSchema);

@@ -18,7 +18,10 @@ import {
   FiEye,
   FiEyeOff,
   FiRefreshCw,
+  FiMusic,
+  FiMinusCircle,
 } from "react-icons/fi";
+
 import toast from "react-hot-toast";
 import Link from "next/link";
 import { FaArrowAltCircleLeft } from "react-icons/fa";
@@ -37,6 +40,17 @@ const emptyForm = {
   youtubeUrl: "",
   thumbnailFileId: "",
   accessType: "free",
+  isFeatured: false,
+  isPublished: false,
+};
+
+const emptySong = {
+  title: "",
+  artist: "",
+  description: "",
+  audioFileId: "",
+  coverFileId: "",
+  duration: 0,
   isFeatured: false,
   isPublished: false,
 };
@@ -85,11 +99,10 @@ function mediaUrl(id) {
 function StatusPill({ children, active }) {
   return (
     <span
-      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-        active
-          ? "bg-emerald-500/10 text-emerald-400"
-          : "bg-zinc-700/60 text-zinc-400"
-      }`}
+      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${active
+        ? "bg-emerald-500/10 text-emerald-400"
+        : "bg-zinc-700/60 text-zinc-400"
+        }`}
     >
       {children}
     </span>
@@ -123,31 +136,36 @@ export default function AdminContentPage() {
 
   const [previewOpen, setPreviewOpen] = useState(null);
 
+
+  const [songs, setSongs] = useState([]);
+  const [uploadingSongAudio, setUploadingSongAudio] = useState(false);
+  const [uploadingSongCover, setUploadingSongCover] = useState(false);
+
   const isEditing = Boolean(editingId);
 
 
-const loadCategories = useCallback(async () => {
-  try {
-    const response = await api.get("/admin/categories", {
-      params: { page: 1, limit: 100 },
-    });
+  const loadCategories = useCallback(async () => {
+    try {
+      const response = await api.get("/admin/categories", {
+        params: { page: 1, limit: 100 },
+      });
 
-    const categoryList = response?.data?.data?.categories ?? [];
+      const categoryList = response?.data?.data?.categories ?? [];
 
-    setCategories(categoryList);
-  } catch (error) {
-    console.error(
-      "Category loading error:",
-      error?.response?.data || error
-    );
+      setCategories(categoryList);
+    } catch (error) {
+      console.error(
+        "Category loading error:",
+        error?.response?.data || error
+      );
 
-    toast.error(
-      error?.response?.data?.message || "Could not load categories"
-    );
+      toast.error(
+        error?.response?.data?.message || "Could not load categories"
+      );
 
-    setCategories([]);
-  }
-}, []);
+      setCategories([]);
+    }
+  }, []);
 
 
 
@@ -198,6 +216,7 @@ const loadCategories = useCallback(async () => {
   const openCreateModal = () => {
     setEditingId(null);
     setForm(emptyForm);
+    setSongs([]);
     setVideoFileName("");
     setImageFileName("");
     setModalOpen(true);
@@ -221,17 +240,30 @@ const loadCategories = useCallback(async () => {
       isPublished: Boolean(video.isPublished),
     });
 
+    // Existing songs are displayed separately.
+    // Only newly added songs are submitted during an update.
+    setSongs([]);
+
     setVideoFileName("");
     setImageFileName("");
     setModalOpen(true);
   };
 
   const closeModal = () => {
-    if (saving || uploadingVideo || uploadingImage) return;
+    if (
+      saving ||
+      uploadingVideo ||
+      uploadingImage ||
+      uploadingSongAudio ||
+      uploadingSongCover
+    ) {
+      return;
+    }
 
     setModalOpen(false);
     setEditingId(null);
     setForm(emptyForm);
+    setSongs([]);
   };
 
   const updateField = (field, value) => {
@@ -313,6 +345,99 @@ const loadCategories = useCallback(async () => {
     }
   };
 
+
+  const addSong = () => {
+    setSongs((previous) => [...previous, { ...emptySong }]);
+  };
+
+  const removeSong = (index) => {
+    setSongs((previous) =>
+      previous.filter((_, songIndex) => songIndex !== index)
+    );
+  };
+
+  const updateSong = (index, field, value) => {
+    setSongs((previous) =>
+      previous.map((song, songIndex) =>
+        songIndex === index
+          ? { ...song, [field]: value }
+          : song
+      )
+    );
+  };
+
+
+  const uploadSongMedia = async (file, index, type) => {
+    if (!file) return;
+
+    const isAudio = type === "audio";
+
+    const allowedAudio = [
+      "audio/mpeg",
+      "audio/mp3",
+      "audio/wav",
+      "audio/x-wav",
+      "audio/mp4",
+      "audio/x-m4a",
+    ];
+
+    const allowedImage = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ];
+
+    if (isAudio && !allowedAudio.includes(file.type)) {
+      toast.error("Choose a valid MP3, WAV or M4A audio file.");
+      return;
+    }
+
+    if (!isAudio && !allowedImage.includes(file.type)) {
+      toast.error("Choose a JPG, PNG, WebP or GIF image.");
+      return;
+    }
+
+    const setUploading = isAudio
+      ? setUploadingSongAudio
+      : setUploadingSongCover;
+
+    setUploading(true);
+
+    try {
+      const body = new FormData();
+      body.append("file", file);
+
+      const endpoint = isAudio
+        ? "/media/upload/audio"
+        : "/media/upload/image";
+
+      const response = await api.post(endpoint, body);
+
+      const media = getPayload(response).media;
+
+      if (!media?.fileId) {
+        throw new Error("Upload response did not contain a media file ID");
+      }
+
+      updateSong(
+        index,
+        isAudio ? "audioFileId" : "coverFileId",
+        media.fileId
+      );
+
+      toast.success(
+        isAudio
+          ? "Song audio uploaded successfully"
+          : "Song cover uploaded successfully"
+      );
+    } catch (error) {
+      toast.error(getError(error));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleYoutubeChange = (value) => {
     updateField("youtubeUrl", value);
 
@@ -354,6 +479,25 @@ const loadCategories = useCallback(async () => {
       }
     }
 
+    for (let index = 0; index < songs.length; index++) {
+      const song = songs[index];
+
+      if (!song.title.trim() || song.title.trim().length < 2) {
+        toast.error(`Song ${index + 1}: Enter a valid song title.`);
+        return;
+      }
+
+      if (!song.artist.trim() || song.artist.trim().length < 2) {
+        toast.error(`Song ${index + 1}: Enter a valid artist name.`);
+        return;
+      }
+
+      if (!song.audioFileId) {
+        toast.error(`Song ${index + 1}: Upload the audio file.`);
+        return;
+      }
+    }
+
     const payload = {
       title: form.title.trim(),
       description: form.description.trim(),
@@ -364,6 +508,17 @@ const loadCategories = useCallback(async () => {
       accessType: form.accessType,
       isFeatured: form.isFeatured,
       isPublished: form.isPublished,
+
+      songs: songs.map((song) => ({
+        title: song.title.trim(),
+        artist: song.artist.trim(),
+        description: song.description.trim(),
+        audioFileId: song.audioFileId,
+        coverFileId: song.coverFileId || null,
+        duration: Number(song.duration) || 0,
+        isFeatured: song.isFeatured,
+        isPublished: song.isPublished,
+      })),
     };
 
     setSaving(true);
@@ -470,11 +625,11 @@ const loadCategories = useCallback(async () => {
     <div className="min-h-screen bg-slate-950 px-4 py-8 text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl">
 
-          <Link href = "/admin">
-        <div className="flex gap-2 ">
-              <FaArrowAltCircleLeft size={18}/>
-              <h4>Back</h4>
-            </div>
+        <Link href="/admin">
+          <div className="flex gap-2 ">
+            <FaArrowAltCircleLeft size={18} />
+            <h4>Back</h4>
+          </div>
         </Link>
 
         {/* Header */}
@@ -560,7 +715,7 @@ const loadCategories = useCallback(async () => {
           >
             <option value="">All categories</option>
             {categories.map((category) => (
-              <option key={category._id} value={category._id}>
+              <option key={category._id} value={category.slug}>
                 {category.name}
               </option>
             ))}
@@ -670,11 +825,10 @@ const loadCategories = useCallback(async () => {
                       <button
                         title="Toggle featured"
                         onClick={() => toggleFeatured(video)}
-                        className={`rounded-lg border border-white/10 p-2.5 ${
-                          video.isFeatured
-                            ? "text-amber-400"
-                            : "text-zinc-400 hover:bg-white/10"
-                        }`}
+                        className={`rounded-lg border border-white/10 p-2.5 ${video.isFeatured
+                          ? "text-amber-400"
+                          : "text-zinc-400 hover:bg-white/10"
+                          }`}
                       >
                         <FiStar />
                       </button>
@@ -931,28 +1085,324 @@ const loadCategories = useCallback(async () => {
                 )}
               </div>
 
+
+              {/* Multiple Songs Section */}
+              <div className="rounded-xl border border-white/10 bg-[#0e0e10] p-4">
+
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+
+                  <div className="flex items-center gap-2">
+                    <FiMusic className="text-amber-400" />
+
+                    <div>
+                      <h3 className="text-sm font-semibold">
+                        Songs for this video
+                      </h3>
+
+                      <p className="mt-1 text-xs text-zinc-500">
+                        Add multiple songs to this category content.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={addSong}
+                    className="flex items-center gap-2 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black hover:bg-amber-400"
+                  >
+                    <FiPlus />
+                    Add Song
+                  </button>
+
+                </div>
+
+                {/* Existing associated songs */}
+                {isEditing && (
+                  <div className="mb-4 rounded-xl border border-white/10 p-3">
+
+                    <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      Already attached songs
+                    </p>
+
+                    {(videos.find((video) => video._id === editingId)?.songs || []).length === 0 ? (
+                      <p className="text-xs text-zinc-500">
+                        No songs attached yet.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {videos
+                          .find((video) => video._id === editingId)
+                          ?.songs?.map((song) => (
+                            <div
+                              key={song._id}
+                              className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium">
+                                  {song.title}
+                                </p>
+                                <p className="text-xs text-zinc-500">
+                                  {song.artist}
+                                </p>
+                              </div>
+
+                              {/* <StatusPill active={song.isPublished}>
+                                {!song.isPublished ? "Published" : "Draft"}
+                              </StatusPill> */}
+                            </div>
+                          ))}
+                      </div>
+                    )}
+
+                  </div>
+                )}
+
+                {/* New songs */}
+                <div className="space-y-4">
+
+                  {songs.map((song, index) => (
+                    <div
+                      key={index}
+                      className="rounded-xl border border-white/10 bg-[#171719] p-4"
+                    >
+
+                      <div className="mb-4 flex items-center justify-between">
+
+                        <h4 className="text-sm font-semibold text-amber-400">
+                          Song {index + 1}
+                        </h4>
+
+                        <button
+                          type="button"
+                          onClick={() => removeSong(index)}
+                          className="flex items-center gap-1 text-xs text-red-400 hover:text-red-300"
+                        >
+                          <FiMinusCircle />
+                          Remove
+                        </button>
+
+                      </div>
+
+                      {/* Song title */}
+                      <div className="mb-3">
+                        <label className="mb-2 block text-xs text-zinc-400">
+                          Song title *
+                        </label>
+
+                        <input
+                          value={song.title}
+                          onChange={(event) =>
+                            updateSong(index, "title", event.target.value)
+                          }
+                          placeholder="Enter song title"
+                          minLength={2}
+                          maxLength={150}
+                          className="w-full rounded-lg border border-white/10 bg-[#09090b] px-3 py-2.5 text-sm outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      {/* Artist */}
+                      <div className="mb-3">
+                        <label className="mb-2 block text-xs text-zinc-400">
+                          Artist *
+                        </label>
+
+                        <input
+                          value={song.artist}
+                          onChange={(event) =>
+                            updateSong(index, "artist", event.target.value)
+                          }
+                          placeholder="Enter artist name"
+                          minLength={2}
+                          maxLength={100}
+                          className="w-full rounded-lg border border-white/10 bg-[#09090b] px-3 py-2.5 text-sm outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      {/* Description */}
+                      <div className="mb-3">
+                        <label className="mb-2 block text-xs text-zinc-400">
+                          Description
+                        </label>
+
+                        <textarea
+                          rows={2}
+                          maxLength={1000}
+                          value={song.description}
+                          onChange={(event) =>
+                            updateSong(index, "description", event.target.value)
+                          }
+                          placeholder="Song description..."
+                          className="w-full resize-none rounded-lg border border-white/10 bg-[#09090b] px-3 py-2.5 text-sm outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      {/* Duration */}
+                      <div className="mb-3">
+                        <label className="mb-2 block text-xs text-zinc-400">
+                          Duration (seconds)
+                        </label>
+
+                        <input
+                          type="number"
+                          min="0"
+                          value={song.duration}
+                          onChange={(event) =>
+                            updateSong(index, "duration", event.target.value)
+                          }
+                          className="w-full rounded-lg border border-white/10 bg-[#09090b] px-3 py-2.5 text-sm outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      {/* Audio upload */}
+                      <div className="mb-3">
+                        <label className="mb-2 block text-xs text-zinc-400">
+                          Song audio *
+                        </label>
+
+                        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 px-3 py-4 text-xs text-zinc-300 hover:border-amber-500">
+
+                          <FiUpload />
+
+                          {uploadingSongAudio
+                            ? "Uploading audio..."
+                            : song.audioFileId
+                              ? "Audio uploaded - Choose another"
+                              : "Choose audio file"}
+
+                          <input
+                            type="file"
+                            accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4"
+                            className="hidden"
+                            disabled={uploadingSongAudio}
+                            onChange={(event) => {
+                              uploadSongMedia(
+                                event.target.files?.[0],
+                                index,
+                                "audio"
+                              );
+                              event.target.value = "";
+                            }}
+                          />
+
+                        </label>
+
+                        {song.audioFileId && (
+                          <p className="mt-2 text-xs text-emerald-400">
+                            Audio file attached
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Cover upload */}
+                      <div className="mb-3">
+                        <label className="mb-2 block text-xs text-zinc-400">
+                          Song cover (optional)
+                        </label>
+
+                        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 px-3 py-4 text-xs text-zinc-300 hover:border-amber-500">
+
+                          <FiImage />
+
+                          {uploadingSongCover
+                            ? "Uploading cover..."
+                            : song.coverFileId
+                              ? "Cover uploaded - Choose another"
+                              : "Choose cover image"}
+
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            className="hidden"
+                            disabled={uploadingSongCover}
+                            onChange={(event) => {
+                              uploadSongMedia(
+                                event.target.files?.[0],
+                                index,
+                                "image"
+                              );
+                              event.target.value = "";
+                            }}
+                          />
+
+                        </label>
+
+                        {song.coverFileId && (
+                          <img
+                            src={mediaUrl(song.coverFileId)}
+                            alt="Song cover"
+                            className="mt-3 h-16 w-16 rounded-lg object-cover"
+                          />
+                        )}
+                      </div>
+
+                      {/* Song publish status */}
+                      <label className="flex cursor-pointer items-center justify-between rounded-lg border border-white/10 p-3">
+
+                        <div>
+                          <p className="text-xs font-medium">
+                            Publish song
+                          </p>
+
+                          <p className="mt-1 text-xs text-zinc-500">
+                            Make this song visible publicly.
+                          </p>
+                        </div>
+
+                        <input
+                          type="checkbox"
+                          checked={song.isPublished}
+                          onChange={(event) =>
+                            updateSong(index, "isPublished", event.target.checked)
+                          }
+                          className="h-4 w-4 accent-amber-500"
+                        />
+
+                      </label>
+
+                    </div>
+                  ))}
+
+                  {songs.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-white/10 p-6 text-center">
+
+                      <FiMusic className="mx-auto mb-2 text-2xl text-zinc-600" />
+
+                      <p className="text-sm text-zinc-400">
+                        No new songs added.
+                      </p>
+
+                      <p className="mt-1 text-xs text-zinc-600">
+                        Click Add Song to attach songs to this video.
+                      </p>
+
+                    </div>
+                  )}
+
+                </div>
+              </div>
+
               {/* Access */}
               <div>
                 <label className="mb-2 block text-sm font-medium">
                   Access type
                 </label>
 
-                <div className="grid grid-cols-2 gap-3">
+                {/* <div className="grid grid-cols-2 gap-3">
                   {["free", "premium"].map((type) => (
                     <button
                       key={type}
                       type="button"
                       onClick={() => updateField("accessType", type)}
-                      className={`rounded-xl border px-4 py-3 text-sm font-semibold capitalize transition ${
-                        form.accessType === type
-                          ? "border-amber-500 bg-amber-500/10 text-amber-400"
-                          : "border-white/10 text-zinc-400 hover:bg-white/5"
-                      }`}
+                      className={`rounded-xl border px-4 py-3 text-sm font-semibold capitalize transition ${form.accessType === type
+                        ? "border-amber-500 bg-amber-500/10 text-amber-400"
+                        : "border-white/10 text-zinc-400 hover:bg-white/5"
+                        }`}
                     >
                       {type}
                     </button>
                   ))}
-                </div>
+                </div> */}
               </div>
 
               {/* Toggles */}
@@ -998,7 +1448,14 @@ const loadCategories = useCallback(async () => {
                 <button
                   type="button"
                   onClick={closeModal}
-                  disabled={saving || uploadingVideo || uploadingImage}
+                  disabled=
+                  {
+                  saving          || 
+                  uploadingVideo  || 
+                  uploadingImage  || 
+                  uploadingSongAudio || 
+                  uploadingSongCover
+                }
                   className="rounded-xl border border-white/10 px-5 py-3 text-sm text-zinc-300 hover:bg-white/5 disabled:opacity-50"
                 >
                   Cancel

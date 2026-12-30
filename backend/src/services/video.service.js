@@ -1,7 +1,42 @@
+import mongoose from "mongoose";
+
 import Video from "../models/Video.model.js";
+import Song from "../models/Song.model.js";
 import Category from "../models/Category.model.js";
 
 import ApiError from "../utils/ApiError.js";
+
+const categorySongData = (songs, categoryId) =>
+  songs.map((song) => ({
+    title: song.title,
+    artist: song.artist,
+    description: song.description || "",
+    songType: "category",
+    category: categoryId,
+    audioFileId: song.audioFileId,
+    coverFileId: song.coverFileId || null,
+    accessType: "free",
+    isFeatured: song.isFeatured ?? false,
+    isPublished: song.isPublished ?? false,
+    duration: song.duration ?? 0,
+  }));
+
+const populateVideo = (query, includeUnpublished = false) =>
+  query
+    .populate("category", "name slug")
+    .populate({
+      path: "songs",
+      match: includeUnpublished
+        ? { songType: "category" }
+        : {
+          songType: "category",
+          isPublished: true,
+        },
+      select:
+        "title artist description audioFileId coverFileId duration songType category accessType isFeatured isPublished",
+    });
+
+// CREATE VIDEO WITH MULTIPLE SONGS
 
 export const createVideo = async (data) => {
   const category = await Category.findById(data.category);
@@ -10,9 +45,49 @@ export const createVideo = async (data) => {
     throw new ApiError(404, "Category not found");
   }
 
-  return Video.create(data);
+  const session = await mongoose.startSession();
+
+  let videoId;
+
+  try {
+    await session.withTransaction(async () => {
+      const [video] = await Video.create(
+        [
+          {
+            ...data,
+            songs: [],
+          },
+        ],
+        { session }
+      );
+
+      videoId = video._id;
+
+      if (data.songs?.length) {
+        const createdSongs = await Song.create(
+          categorySongData(data.songs, category._id),
+          {
+            session,
+            ordered: true,
+          }
+        );
+
+        video.songs = createdSongs.map((song) => song._id);
+
+        await video.save({ session });
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  return populateVideo(
+    Video.findById(videoId),
+    true
+  );
 };
 
+// GET VIDEOS
 
 export const getVideos = async (query) => {
   const {
@@ -22,11 +97,14 @@ export const getVideos = async (query) => {
     category,
     accessType,
     featured,
+    includeUnpublished = false,
   } = query;
 
-  const filter = {
-    isPublished: true,
-  };
+  const filter = {};
+
+  if (!includeUnpublished) {
+    filter.isPublished = true;
+  }
 
   if (accessType) {
     filter.accessType = accessType;
@@ -50,10 +128,17 @@ export const getVideos = async (query) => {
 
   // Category is received as a slug, not an ObjectId.
   if (category) {
-    const categoryDoc = await Category.findOne({
+    const categoryFilter = {
       slug: category,
-      isPublished: true,
-    }).select("_id");
+    };
+
+    if (!includeUnpublished) {
+      categoryFilter.isPublished = true;
+    }
+
+    const categoryDoc = await Category.findOne(
+      categoryFilter
+    ).select("_id");
 
     if (!categoryDoc) {
       throw new ApiError(404, "Category not found");
@@ -65,19 +150,21 @@ export const getVideos = async (query) => {
   const skip = (page - 1) * limit;
 
   const [videos, total] = await Promise.all([
-    Video.find(filter)
-      .populate("category", "name slug")
-      .select("-__v")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
+    populateVideo(
+      Video.find(filter)
+        .select("-__v")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      includeUnpublished
+    ).lean(),
 
     Video.countDocuments(filter),
   ]);
 
   return {
     videos,
+
     pagination: {
       total,
       page,
@@ -89,25 +176,28 @@ export const getVideos = async (query) => {
   };
 };
 
+// FEATURED VIDEOS
 
 export const getFeaturedVideos = async () => {
-  return Video.find({
-    isPublished: true,
-    isFeatured: true,
-  })
-    .populate("category", "name slug")
-    .sort({ createdAt: -1 })
-    .limit(8)
-    .lean();
+  return populateVideo(
+    Video.find({
+      isPublished: true,
+      isFeatured: true,
+    })
+      .sort({ createdAt: -1 })
+      .limit(8)
+  ).lean();
 };
+
+// SINGLE VIDEO
 
 export const getVideoById = async (videoId) => {
-  const video = await Video.findOne({
-    _id: videoId,
-    isPublished: true,
-  })
-    .populate("category", "name slug")
-    .lean();
+  const video = await populateVideo(
+    Video.findOne({
+      _id: videoId,
+      isPublished: true,
+    })
+  ).lean();
 
   if (!video) {
     throw new ApiError(404, "Video not found");
@@ -115,40 +205,77 @@ export const getVideoById = async (videoId) => {
 
   return video;
 };
+
+// UPDATE VIDEO AND ADD NEW SONGS
 
 export const updateVideo = async (videoId, data) => {
-  const video = await Video.findById(videoId);
+  const session = await mongoose.startSession();
 
-  if (!video) {
-    throw new ApiError(404, "Video not found");
+  try {
+    await session.withTransaction(async () => {
+      const video = await Video.findById(videoId).session(session);
+
+      if (!video) {
+        throw new ApiError(404, "Video not found");
+      }
+
+      if (data.category) {
+        const category = await Category.findById(
+          data.category
+        ).session(session);
+
+        if (!category) {
+          throw new ApiError(404, "Category not found");
+        }
+      }
+
+      const updatedData = {
+        ...video.toObject(),
+        ...data,
+      };
+
+      if (
+        !updatedData.videoFileId &&
+        !updatedData.youtubeUrl
+      ) {
+        throw new ApiError(
+          400,
+          "Video must have a video file or YouTube URL"
+        );
+      }
+
+      const newSongs = data.songs || [];
+
+      // Do not assign the song payload directly to the Video document.
+      const videoUpdates = { ...data };
+      delete videoUpdates.songs;
+
+      Object.assign(video, videoUpdates);
+
+      if (newSongs.length) {
+        const createdSongs = await Song.create(
+          categorySongData(newSongs, video.category),
+          { session }
+        );
+
+        video.songs.push(
+          ...createdSongs.map((song) => song._id)
+        );
+      }
+
+      await video.save({ session });
+    });
+  } finally {
+    await session.endSession();
   }
 
-  if (data.category) {
-    const category = await Category.findById(data.category);
-
-    if (!category) {
-      throw new ApiError(404, "Category not found");
-    }
-  }
-
-  const updatedData = {
-    ...video.toObject(),
-    ...data,
-  };
-
-  if (!updatedData.videoFileId && !updatedData.youtubeUrl) {
-    throw new ApiError(
-      400,
-      "Video must have a video file or YouTube URL"
-    );
-  }
-
-  Object.assign(video, data);
-
-  await video.save();
-
-  return video;
+  return populateVideo(
+    Video.findById(videoId),
+    true
+  );
 };
+
+// DELETE VIDEO
 
 export const deleteVideo = async (videoId) => {
   const video = await Video.findById(videoId);
@@ -157,6 +284,8 @@ export const deleteVideo = async (videoId) => {
     throw new ApiError(404, "Video not found");
   }
 
+  // Keep the associated Song documents.
+  // Deleting the video only removes this association.
   await video.deleteOne();
 
   return true;

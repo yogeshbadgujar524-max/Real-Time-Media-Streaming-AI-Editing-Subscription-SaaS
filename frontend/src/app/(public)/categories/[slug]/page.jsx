@@ -20,6 +20,7 @@ import {
 import categoryApi from "@/services/categoryApi";
 import songApi from "@/services/songApi";
 import { useMusic } from "@/context/MusicContext";
+import { TbTimeDuration10 } from "react-icons/tb";
 
 const fallbackImages = [
   "https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1800&q=85",
@@ -116,7 +117,7 @@ const getAudioId = (song) =>
   song.mediaId;
 
 
-  function CategoryDetailContent() {
+function CategoryDetailContent() {
   const params = useParams();
   const slug = decodeURIComponent(params.slug || "");
   const { playSong, currentSong, isPlaying } = useMusic();
@@ -227,6 +228,43 @@ const getAudioId = (song) =>
     [category]
   );
 
+
+  const associatedSongIds = useMemo(() => {
+    return new Set(
+      videos.flatMap((video) =>
+        (Array.isArray(video.songs) ? video.songs : [])
+          .map((song) => song?._id || song?.id)
+          .filter(Boolean)
+      )
+    );
+  }, [videos]);
+
+  // Only show songs here that are not already attached to a video.
+  const unassignedSongs = useMemo(() => {
+    return songs.filter((song) => {
+      const id = song._id || song.id;
+      return !id || !associatedSongIds.has(id);
+    });
+  }, [songs, associatedSongIds]);
+
+  const totalSongCount = useMemo(() => {
+    const allIds = new Set();
+
+    videos.forEach((video) => {
+      (Array.isArray(video.songs) ? video.songs : []).forEach((song) => {
+        const id = song?._id || song?.id;
+        if (id) allIds.add(id);
+      });
+    });
+
+    songs.forEach((song) => {
+      const id = song._id || song.id;
+      if (id) allIds.add(id);
+    });
+
+    return allIds.size;
+  }, [videos, songs]);
+
   const handlePlay = async (song) => {
     const songId = song._id || song.id;
 
@@ -282,7 +320,7 @@ const getAudioId = (song) =>
 
           <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white/90 backdrop-blur">
             <FiMusic />
-            {songs.length} {songs.length === 1 ? "song" : "songs"} in this collection
+            {totalSongCount} {totalSongCount === 1 ? "song" : "songs"} in this collection
           </div>
         </motion.div>
       </section>
@@ -378,13 +416,105 @@ const getAudioId = (song) =>
                   </div>
 
                   <div className="p-5">
-                    <h3 className="font-bold text-[#174B30]">
+                    <h3 className="text-lg font-bold text-[#174B30]">
                       {video.title}
                     </h3>
 
                     <p className="mt-2 line-clamp-3 text-sm leading-6 text-[#819084]">
                       {video.description || "Explore this wedding video collection."}
                     </p>
+
+                    {/* Songs attached to this video */}
+                    <div className="mt-6 border-t border-[#EAE7DD] pt-5">
+                      <div className="mb-4 flex items-center justify-between">
+                        <h4 className="flex items-center gap-2 font-bold text-[#174B30]">
+                          <FiMusic className="text-[#A17A35]" />
+                          Songs in this content
+                        </h4>
+
+                        <span className="rounded-full bg-[#E8F2E8] px-3 py-1 text-xs font-bold text-[#087C43]">
+                          {Array.isArray(video.songs) ? video.songs.length : 0} songs
+                        </span>
+                      </div>
+
+                      {!Array.isArray(video.songs) || video.songs.length === 0 ? (
+                        <p className="rounded-xl bg-[#FAF7EF] px-4 py-5 text-center text-sm text-[#819084]">
+                          No songs have been added to this content yet.
+                        </p>
+                      ) : (
+                        <div className="space-y-3">
+                          {video.songs.map((song, songIndex) => {
+                            const songId = song._id || song.id || `song-${songIndex}`;
+
+                            const isCurrent =
+                              currentSong?._id === songId ||
+                              currentSong?.id === songId;
+
+                            const active = isCurrent && isPlaying;
+
+                            const premium = song.accessType === "premium";
+
+                            return (
+                              <div
+                                key={songId}
+                                className="flex items-center gap-3 rounded-xl border border-[#EAE7DD] bg-[#FAF7EF] p-3"
+                              >
+                                <img
+                                  src={getCover(song, songIndex)}
+                                  alt={song.title || "Song cover"}
+                                  className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                                  loading="lazy"
+                                />
+
+                                <div className="min-w-0 flex-1">
+                                  <h5 className="truncate text-sm font-bold text-[#174B30]">
+                                    {song.title || "Untitled song"}
+                                  </h5>
+
+                                  <p className="mt-1 truncate text-sm font-bold text-gray-500">
+                                    {song.artist || "Wedding collection"}
+                                  </p>
+
+                                   <p className="mt-1 truncate text-xs text-[#819084]">
+                                    {song.description || "Wedding collection"}
+                                  </p>
+
+                                  <span
+                                    className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${premium
+                                      ? "bg-[#F8EFD9] text-[#9A7029]"
+                                      : "bg-[#E7F3E8] text-[#16834B]"
+                                      }`}
+                                  >
+                                    {premium ? "Premium" : "Free"}
+                                  </span>
+                                </div>
+
+                                <div className="text-xs text-[#6f5061]">
+                                  <TbTimeDuration10 size={15}/>
+                                  <p>{song.duration}</p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handlePlay(song)}
+                                  disabled={playingId === songId || !getAudioId(song)}
+                                  aria-label={`Play ${song.title || "song"}`}
+                                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E8F2E8] text-[#087C43] transition hover:bg-[#087C43] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {playingId === songId ? (
+                                    <FiLoader className="animate-spin" size={16} />
+                                  ) : active ? (
+                                    <FiMusic size={17} />
+                                  ) : (
+                                    <FiPlay size={17} />
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </motion.article>
               );
@@ -394,13 +524,13 @@ const getAudioId = (song) =>
       </section>
 
       {/* Songs */}
-      <section className="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-16">
+      {/* <section className="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-16">
         <div className="mb-8">
           <p className="text-xs font-bold uppercase tracking-[3px] text-[#A17A35]">
             Curated for the occasion
           </p>
           <h2 className="mt-2 text-3xl font-extrabold text-[#174B30]">
-            Songs in this collection
+            Other songs in this collection
           </h2>
         </div>
 
@@ -419,25 +549,21 @@ const getAudioId = (song) =>
               <FiRefreshCw /> Try again
             </button>
           </div>
-        ) : songs.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E3D8] bg-white px-6 py-16 text-center">
+        ) : unassignedSongs.length === 0 ? (
+          <div className="rounded-2xl border border-[#E5E3D8] bg-white px-6 py-12 text-center">
             <FiMusic className="mx-auto mb-3 text-[#A17A35]" size={32} />
+
             <h3 className="font-bold text-[#174B30]">
-              No songs in this collection yet
+              All songs are organized
             </h3>
+
             <p className="mt-2 text-sm text-[#829084]">
-              Songs will appear here when they are assigned to this category.
+              Songs assigned to videos are displayed inside their respective content above.
             </p>
-            <Link
-              href="/categories"
-              className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-[#009B4D]"
-            >
-              Browse other categories <FiArrowLeft />
-            </Link>
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {songs.map((song, index) => {
+            {unassignedSongs.map((song, index) => {
               const id = song._id || song.id || `song-${index}`;
               const isCurrent = currentSong?._id === id || currentSong?.id === id;
               const active = isCurrent && isPlaying;
@@ -518,9 +644,9 @@ const getAudioId = (song) =>
             })}
           </div>
         )}
-      </section>
+      </section> */}
 
-      <section className="px-5 pb-16 sm:px-8">
+      <section className="px-5 pb-16 sm:px-8 mt-10">
         <div className="mx-auto max-w-7xl rounded-[26px] bg-[#E9EBDD] px-6 py-10 text-center sm:px-12">
           <p className="text-xs font-bold uppercase tracking-[3px] text-[#A17A35]">
             Keep exploring
