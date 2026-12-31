@@ -3,7 +3,6 @@
 
 import { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
-
 import { useAuth } from "@/context/AuthContext";
 
 export default function AuthGuard({

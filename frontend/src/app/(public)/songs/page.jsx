@@ -22,7 +22,7 @@ import {
 import songApi from "@/services/songApi";
 import { useMusic } from "@/context/MusicContext";
 
-import toast from "react-hot-toast";
+import {toast} from "react-hot-toast";
 import api from "@/lib/axios";
 import { useAuth } from "@/context/AuthContext";
 
@@ -245,7 +245,18 @@ export default function PublicSongsPage() {
   };
 
   const handlePlay = async (song) => {
-    if (!song?.audioFileId) return;
+    // Prevent unauthenticated visitors from playing any song.
+    if (!user) {
+      toast.error("Please login first to listen to songs.", {
+        duration: 3000,
+      });
+      return;
+    }
+
+    if (!song?.audioFileId) {
+      toast.error("Audio file is not available.");
+      return;
+    }
 
     const songId = song._id || song.id;
 
@@ -258,7 +269,7 @@ export default function PublicSongsPage() {
       return;
     }
 
-    // MusicContext checks subscription access before playback.
+    // MusicContext continues checking premium subscription access.
     await playSong({
       ...song,
       audioFileId: song.audioFileId,
@@ -333,10 +344,16 @@ export default function PublicSongsPage() {
       return;
     }
 
+    
     const premium = song.accessType === "premium";
-
+    
     if (premium && !isPremiumUser) {
       toast.error("An active premium membership is required.");
+      return;
+    }
+
+    if(!user){
+      alert("For the download songs please login..!")
       return;
     }
 
@@ -361,7 +378,7 @@ export default function PublicSongsPage() {
       const link = document.createElement("a");
 
       link.href = downloadUrl;
-      
+
       const mimeType = response.data.type || "";
 
       const extension = mimeType.includes("wav")

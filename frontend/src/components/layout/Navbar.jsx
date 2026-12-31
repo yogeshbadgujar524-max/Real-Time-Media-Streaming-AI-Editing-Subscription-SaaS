@@ -66,6 +66,18 @@ export default function Navbar() {
 
   const accountHref = user?.role === "admin" ? "/admin" : "/profile";
 
+  // Public visitors only see these navigation links.
+const visibleNavLinks = user
+  ? navLinks
+  : navLinks.filter((link) =>
+      ["/", "/about", "/contact"].includes(link.href)
+    );
+
+
+  // if(!user) {
+  //   navLinks.filter((link => link.href === "/" && link.href === "/about" && link.href === "/contact"))
+  // }
+
   useEffect(() => {
     setMenuOpen(false);
     setProfileOpen(false);
@@ -154,7 +166,7 @@ export default function Navbar() {
 
         {/* Desktop navigation */}
         <div className="hidden items-center gap-1 lg:flex">
-          {navLinks.map((link) => {
+          {visibleNavLinks.map((link) => {
             const active = isActive(link.href);
 
             return (
@@ -350,7 +362,7 @@ export default function Navbar() {
               animate="visible"
               className="space-y-1 px-4 py-4 sm:px-6"
             >
-              {navLinks.map((link) => {
+              {visibleNavLinks.map((link) => {
                 const Icon = link.icon;
                 const active = isActive(link.href);
 

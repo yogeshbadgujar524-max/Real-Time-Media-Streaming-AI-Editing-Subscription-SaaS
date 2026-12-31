@@ -4,6 +4,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { FiLogOut, FiLoader } from "react-icons/fi";
+import { useAuth } from "@/context/AuthContext";
+
 import {
   FiGrid,
   FiUsers,
@@ -55,6 +60,29 @@ const navigation = [
 
 export default function AdminSidebar({ open, onClose }) {
   const pathname = usePathname();
+
+  const router = useRouter();
+  const { logout } = useAuth();
+
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+
+    try {
+      await logout();
+
+      onClose?.();
+
+      router.replace("/login");
+    } catch (error) {
+      console.error("Logout failed:", error);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   return (
     <>
@@ -184,6 +212,21 @@ export default function AdminSidebar({ open, onClose }) {
             <FiHome size={18} />
             Visit Website
           </Link>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="mt-2 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-red-200 transition hover:bg-red-500/15 hover:text-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loggingOut ? (
+              <FiLoader className="animate-spin" size={18} />
+            ) : (
+              <FiLogOut size={18} />
+            )}
+
+            {loggingOut ? "Logging out..." : "Logout"}
+          </button>
         </div>
       </aside>
     </>

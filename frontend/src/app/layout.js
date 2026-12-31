@@ -3,6 +3,9 @@ import "./globals.css";
 import AppProviders from "@/providers/AppProviders";
 import Navbar from "@/components/layout/Navbar";
 import SiteShell from "@/components/admin/layout/siteShell";
+import ProtectedRoutes from "@/components/auth/ProtectedRoutes";
+import LoginReminderPopup from "@/components/auth/LoginReminderPopup";
+import AdminHomeRedirect from "@/components/auth/AdminHomeRedirect";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -28,10 +31,15 @@ export default function RootLayout({ children }) {
     >
       <body className="min-h-full flex flex-col">
         <AppProviders>
+          <AdminHomeRedirect/>
           {/* <Navbar/> */}
           <SiteShell>
+            <ProtectedRoutes>
           {children}
+            </ProtectedRoutes>
           </SiteShell>
+
+          <LoginReminderPopup/>
         </AppProviders>
       </body>
     </html>
