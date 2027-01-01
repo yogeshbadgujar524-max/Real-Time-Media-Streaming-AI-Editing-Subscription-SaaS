@@ -6,6 +6,7 @@ import SiteShell from "@/components/admin/layout/siteShell";
 import ProtectedRoutes from "@/components/auth/ProtectedRoutes";
 import LoginReminderPopup from "@/components/auth/LoginReminderPopup";
 import AdminHomeRedirect from "@/components/auth/AdminHomeRedirect";
+import { Suspense } from "react";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -31,15 +32,17 @@ export default function RootLayout({ children }) {
     >
       <body className="min-h-full flex flex-col">
         <AppProviders>
-          <AdminHomeRedirect/>
-          {/* <Navbar/> */}
-          <SiteShell>
-            <ProtectedRoutes>
-          {children}
-            </ProtectedRoutes>
-          </SiteShell>
+          <Suspense fallback={null}>
+            <SiteShell>
+              <Suspense fallback={null}>
+                <ProtectedRoutes>{children}</ProtectedRoutes>
+              </Suspense>
+            </SiteShell>
+          </Suspense>
 
-          <LoginReminderPopup/>
+          <Suspense fallback={null}>
+            <LoginReminderPopup />
+          </Suspense>
         </AppProviders>
       </body>
     </html>
